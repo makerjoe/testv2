@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>IARental OS v5.7 - Business Mapping</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/framework7@8/framework7-bundle.min.css"
+    />
+    <style>
+      :root {
+        --f7-theme-color: #ffcc00;
+      }
+
+      body {
+        background: #1a1a1a;
+        color: #ffcc00;
+        font-family: "Consolas", monospace;
+        margin: 0;
+        overflow: hidden;
+      }
+
+      .terminal {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        border: 4px solid #ffcc00;
+        box-sizing: border-box;
+      }
+
+      #output {
+        flex: 1;
+        padding: 20px;
+        overflow-y: auto;
+        background: #000;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      .input-area {
+        display: flex;
+        padding: 15px;
+        background: #ffcc00;
+        color: #000;
+      }
+
+      #user-input {
+        background: transparent;
+        border: none;
+        flex: 1;
+        outline: none;
+        font-family: inherit;
+        font-size: 16px;
+        font-weight: bold;
+        color: #000;
+      }
+
+      .help-box {
+        background: #0000aa;
+        color: #fff;
+        padding: 15px;
+        border: 2px solid #fff;
+        box-shadow: 8px 8px 0px #333;
+        font-size: 13px;
+        margin: 10px 0;
+      }
+
+      .help-title {
+        color: #ffcc00;
+        font-weight: bold;
+        text-decoration: underline;
+        margin-bottom: 5px;
+        display: block;
+      }
+
+      .mapping-grid {
+        display: grid;
+        grid-template-columns: 100px 1fr;
+        gap: 4px;
+        margin-top: 10px;
+        border-top: 1px solid #555;
+        padding-top: 5px;
+      }
+
+      .help-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+        font-size: 12px;
+      }
+
+      .help-table th,
+      .help-table td {
+        border: 1px solid #fff;
+        padding: 8px;
+        text-align: left;
+      }
+
+      .help-table th {
+        background: #0000aa;
+        color: #ffcc00;
+      }
+
+      .help-table tr:nth-child(even) {
+        background: #000088;
+      }
+
+      .help-table tr:nth-child(odd) {
+        background: #000066;
+      }
+
+      .cmd-box {
+        background: #000;
+        padding: 2px 6px;
+        border-radius: 3px;
+        color: #00ff00;
+        font-family: monospace;
+      }
+
+      .ok {
+        color: #00ff00;
+        font-weight: bold;
+      }
+
+      .err {
+        color: #ff4444;
+        font-weight: bold;
+      }
+
+      .indent {
+        margin-left: 20px;
+        border-left: 1px dashed #ffcc00;
+        padding-left: 10px;
+        color: #eebb00;
+      }
+
+      hr {
+        border: 0;
+        border-top: 1px solid #333;
+        margin: 10px 0;
+      }
+
+      .lya-response p {
+        margin: 8px 0;
+        line-height: 1.6;
+      }
+
+      .list-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+        font-size: 13px;
+      }
+
+      .list-table th {
+        background: #aa0000;
+        color: #fff;
+        padding: 8px;
+        text-align: left;
+        border: 1px solid #ff4444;
+      }
+
+      .list-table td {
+        background: #0000aa;
+        color: #fff;
+        padding: 8px;
+        border: 1px solid #000088;
+      }
+
+      .list-table tr:hover td {
+        background: #0000cc;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="terminal">
+      <div id="output">
+        <div style="font-size: 18px; font-weight: bold">
+          ▲ IARENTAL OS v5.7 [BUSINESS MAPPING]
+        </div>
+        <div id="status">Sincronizando Master Doc...</div>
+        <hr />
+      </div>
+      <div class="input-area">
+        <span style="font-weight: bold; margin-right: 10px"
+          >MAKERJOE@IARENTAL:~$</span
+        >
+        <input type="text" id="user-input" autofocus autocomplete="off" />
+      </div>
+    </div>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    <script src="config.atx"></script>
+    <script>
+      firebase.initializeApp(firebaseConfig);
+      const db = firebase.firestore();
+
+      const out = document.getElementById("output");
+      const inp = document.getElementById("user-input");
+      const stat = document.getElementById("status");
+
+      let RAM_DB = { _historial: [] };
+      let DOC_REF = null;
+      let hIndex = -1;
+
+      function print(txt) {
+        const d = document.createElement("div");
+        d.innerHTML = txt;
+        out.appendChild(d);
+        out.scrollTop = out.scrollHeight;
+      }
+
+      async function sync() {
+        try {
+          await DOC_REF.set(RAM_DB);
+        } catch (e) {
+          print("<span class='err'>[SYNC ERR]</span>");
+        }
+      }
+
+      function guardarHistorial(cmd) {
+        if (!RAM_DB._historial) RAM_DB._historial = [];
+        if (RAM_DB._historial[0] !== cmd) {
+          RAM_DB._historial.unshift(cmd);
+          if (RAM_DB._historial.length > 50) RAM_DB._historial.pop();
+        }
+        sync();
+      }
+
+      function getDeep(obj, path) {
+        if (!path || path === "/") return obj;
+        return path.split("/").reduce((prev, curr) => prev && prev[curr], obj);
+      }
+
+      async function init() {
+        if (typeof db === "undefined") return;
+        DOC_REF = db.collection("iarental").doc("maestro");
+        try {
+          const snap = await DOC_REF.get();
+          if (snap.exists) {
+            RAM_DB = snap.data();
+            if (!RAM_DB.inquilinos) RAM_DB.inquilinos = {};
+            if (!RAM_DB.departamentos) RAM_DB.departamentos = {};
+            if (!RAM_DB.movimientos) RAM_DB.movimientos = {};
+            if (!RAM_DB.contratos) RAM_DB.contratos = {};
+            if (!RAM_DB._historial) RAM_DB._historial = [];
+            stat.innerHTML = `<span class='ok'>[ONLINE] Mapeo de Negocio Cargado.</span>`;
+          } else {
+            RAM_DB = {
+              inquilinos: {},
+              departamentos: {},
+              movimientos: {},
+              contratos: {},
+              _historial: [],
+            };
+            await sync();
+            stat.innerHTML = `<span class='ok'>[SISTEMA] Categorías base creadas.</span>`;
+          }
+        } catch (e) {
+          stat.innerHTML = "<span class='err'>[OFFLINE]</span>";
+        }
+      }
+
+async function llamarAGroq0(consulta, datosActuales) {
+      const response = await fetch("https://lya-chat.makerjoe.workers.dev", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consulta, datosActuales }),
+      });
+      const data = await response.json();
+      return data.choices?.[0]?.message?.content || "LYA: Sin respuesta.";
+    }
+    
+    async function llamarAGroq(consulta, datosActuales) {
+        const API_KEY =
+          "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";
+        const url = "https://api.groq.com/openai/v1/chat/completions";
+        const promptSistema = `Sos LYA, una IA avanzada y simpática. Acceso a datos: ${JSON.stringify(datosActuales)}. Ayudá con alquileres, técnica o charla general.`;
+
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${API_KEY}`,
+            },
+            body: JSON.stringify({
+              //model: "llama-3.3-70b-versatile","llama-3.1-8b-instant"
+              model: "openai/gpt-oss-20b",
+              messages: [
+                { role: "system", content: promptSistema },
+                { role: "user", content: consulta },
+              ],
+              max_tokens: 1500,
+            }),
+          });
+          const data = await response.json();
+          return data.choices?.[0]?.message?.content || "LYA: Sin respuesta.";
+        } catch (e) {
+          return "LYA: Error de red.";
+        }
+      }
+
+      function formatearRespuestaLYA(texto) {
+        const parrafos = texto.split(/\n\s*\n/).filter((p) => p.trim() !== "");
+        return parrafos.map((p) => `<p>${p.trim()}</p>`).join("");
+      }
+
+      async function procesarPromptLYA(pedido) {
+        print("<span style='color:cyan'>[LYA PENSANDO...]</span>");
+        const rpta = await llamarAGroq(pedido, RAM_DB);
+        const rptaFormateada = formatearRespuestaLYA(rpta);
+        print(`<div class="lya-response" style="color:#00ffff; border-left: 3px solid #00ffff; padding: 10px; background: #002222; margin: 10px 0;">
+                <b>LYA AI:</b><br>${rptaFormateada}</div>`);
+        await sync();
+      }
+
+      inp.addEventListener("keydown", async (e) => {
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (hIndex < RAM_DB._historial.length - 1) {
+            hIndex++;
+            inp.value = RAM_DB._historial[hIndex];
+          }
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (hIndex > 0) {
+            hIndex--;
+            inp.value = RAM_DB._historial[hIndex];
+          } else {
+            hIndex = -1;
+            inp.value = "";
+          }
+        }
+
+        if (e.key === "Enter") {
+          const cmd = inp.value.trim();
+          if (!cmd) return;
+          guardarHistorial(cmd);
+          hIndex = -1;
+          inp.value = "";
+          print(
+            `<span style="background:#333; color:#fff; padding: 0 5px;"> > ${cmd} </span>`,
+          );
+
+          const p = cmd.split(" ");
+          const act = p[0].toLowerCase();
+
+          switch (act) {
+            case "help":
+              print(`
+              <div class="help-box">
+                <span class="help-title">MAPEO DE DATOS - IARENTAL v5.7</span>
+
+                <b style="color:#ffcc00; display:block; margin:10px 0 5px;">📊 COLECCIONES Y CAMPOS:</b>
+                <table class="help-table">
+                    <thead>
+                        <tr>
+                            <th>Colección</th>
+                            <th>Campos</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><b>inquilinos</b></td><td>nombre, dni, tel, email, depto_id</td></tr>
+                        <tr><td><b>departamentos</b></td><td>unidad, piso, direccion, estado</td></tr>
+                        <tr><td>movimientos</td><td>fecha, monto, tipo, ref</td></tr>
+                        <tr><td>contratos</td><td>inq_id, unidad, inicio, fin, monto_alquiler</td></tr>
+                    </tbody>
+                </table>
+
+                <b style="color:#ffcc00; display:block; margin:10px 0 5px;">🔗 RELACIONES:</b>
+                <table class="help-table">
+                    <thead>
+                        <tr>
+                            <th>Origen</th>
+                            <th>Campo</th>
+                            <th>Destino</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>inquilinos</td><td class="cmd-box">depto_id</td><td>→ departamentos</td></tr>
+                        <tr><td>contratos</td><td class="cmd-box">inq_id</td><td>→ inquilinos</td></tr>
+                        <tr><td>contratos</td><td class="cmd-box">unidad</td><td>→ departamentos</td></tr>
+                        <tr><td>movimientos</td><td class="cmd-box">ref</td><td>→ contratos</td></tr>
+                    </tbody>
+                </table>
+
+                <b style="color:#ffcc00; display:block; margin:10px 0 5px;">📝 COMANDOS:</b>
+                <table class="help-table">
+                    <thead>
+                        <tr>
+                            <th>Comando</th>
+                            <th>Descripción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="cmd-box">new [ruta] [id] [k:v]</td><td>Crear documento</td></tr>
+                        <tr><td class="cmd-box">set [ruta] [id] [k:v]</td><td>Crear/Actualizar</td></tr>
+                        <tr><td class="cmd-box">list [ruta]</td><td>Ver contenido</td></tr>
+                        <tr><td class="cmd-box">lsp [ruta]</td><td>Ver nodos</td></tr>
+                        <tr><td class="cmd-box">rename [ruta] [old] [new]</td><td>Renombrar</td></tr>
+                        <tr><td class="cmd-box">unset [ruta] [id] [campo]</td><td>Borrar campo</td></tr>
+                        <tr><td class="cmd-box">del [ruta] [id]</td><td>Borrar documento</td></tr>
+                        <tr><td class="cmd-box">delall [ruta]</td><td>Borrar colección</td></tr>
+                        <tr><td class="cmd-box">[consulta]</td><td>Preguntar a IA</td></tr>
+                        <tr><td class="cmd-box">clear</td><td>Limpiar pantalla</td></tr>
+                    </tbody>
+                </table>
+
+                <b style="color:#ffcc00; display:block; margin:10px 0 5px;">💡 EJEMPLOS:</b>
+                <table class="help-table">
+                    <tr><td class="cmd-box">new inquilinos juan nombre:Juan dni:12345678</td></tr>
+                    <tr><td class="cmd-box">list inquilinos</td></tr>
+                    <tr><td class="cmd-box">del movimientos abr26_alq_c1</td></tr>
+                    <tr><td class="cmd-box">"¿Cuántos inquilinos hay?"</td></tr>
+                </table>
+              </div>
+            `);
+              break;
+            case "new":
+            case "set":
+              const pathNew = p[1],
+                idNew = p[2];
+              if (!pathNew || !idNew) {
+                print(
+                  "<span class='err'>Faltan parámetros: new [ruta] [id] [k:v]</span>",
+                );
+                break;
+              }
+
+              // Navegamos o creamos la ruta en RAM_DB
+              let currNode = RAM_DB;
+              pathNew.split("/").forEach((part) => {
+                if (!currNode[part]) currNode[part] = {};
+                currNode = currNode[part];
+              });
+
+              // Si es 'new', inicializamos el objeto (esto limpia si ya existía algo)
+              // Si es 'set', mantenemos lo que hay y solo agregamos/editamos
+              if (act === "new" || !currNode[idNew]) {
+                currNode[idNew] = {};
+              }
+
+              // Procesamos los pares clave:valor (ej: nombre:jose)
+              p.slice(3).forEach((pair) => {
+                const [k, v] = pair.split(":");
+                if (k && v) currNode[idNew][k] = v;
+              });
+
+              await sync();
+              print(
+                `<span class='ok'>[OK] ${act.toUpperCase()} en ${pathNew}/${idNew} completado.</span>`,
+              );
+              break;
+            case "list":
+              const pathList = p[1];
+              let node = getDeep(RAM_DB, pathList);
+              if (!node)
+                return print("<span class='err'>Ruta no encontrada.</span>");
+              let html = `<div class="help-box"><span class="help-title">📋 CONTENIDO DE ${pathList || "RAIZ"}</span>`;
+              let allFields = new Set();
+              for (let sub in node)
+                if (sub !== "_historial" && typeof node[sub] === "object")
+                  Object.keys(node[sub]).forEach((k) => allFields.add(k));
+              const fields = Array.from(allFields);
+              if (fields.length > 0) {
+                html += `<table class="list-table"><thead><tr><th>ID</th>`;
+                fields.forEach((f) => (html += `<th>${f}</th>`));
+                html += `</tr></thead><tbody>`;
+                for (let sub in node) {
+                  if (sub === "_historial") continue;
+                  html += `<tr><td style="color:#ffcc00; font-weight:bold;">${sub}</td>`;
+                  fields.forEach(
+                    (f) => (html += `<td>${node[sub][f] || "-"}</td>`),
+                  );
+                  html += `</tr>`;
+                }
+                html += `</tbody></table>`;
+              } else html += `<p>Colección vacía.</p>`;
+              print(html + `</div>`);
+              break;
+
+            case "unset":
+              const fToDel = p[3],
+                tDoc = p[2],
+                pPath = p[1];
+              let nToEdit = getDeep(RAM_DB, pPath);
+              if (nToEdit && nToEdit[tDoc] && fToDel) {
+                delete nToEdit[tDoc][fToDel];
+                await sync();
+                print(
+                  `<span class='ok'>[OK] Campo '${fToDel}' eliminado</span>`,
+                );
+              } else print("<span class='err'>Error de parámetros.</span>");
+              break;
+
+            case "del":
+              const pathDel = p[1],
+                idDel = p[2];
+              let pDel = getDeep(RAM_DB, pathDel);
+              if (pDel && pDel[idDel]) {
+                delete pDel[idDel];
+                await sync();
+                print("<span class='ok'>Eliminado</span>");
+              } else print("<span class='err'>No encontrado</span>");
+              break;
+
+            case "delall":
+              const pathAll = p[1];
+              let pAll = getDeep(RAM_DB, pathAll);
+              if (pAll) {
+                Object.keys(pAll)
+                  .filter((k) => k !== "_historial")
+                  .forEach((id) => delete pAll[id]);
+                await sync();
+                print("<span class='ok'>Colección vaciada</span>");
+              }
+              break;
+
+            case "export":
+              const col = p[1];
+              let dNode = getDeep(RAM_DB, col);
+              if (!dNode) break;
+              let fSet = new Set();
+              for (let id in dNode)
+                if (id !== "_historial")
+                  Object.keys(dNode[id]).forEach((k) => fSet.add(k));
+              const hdrs = Array.from(fSet);
+              let csv = hdrs.map((h) => `"${h}"`).join(",") + "\n";
+              for (let id in dNode)
+                if (id !== "_historial")
+                  csv +=
+                    hdrs.map((h) => `"${dNode[id][h] || ""}"`).join(",") + "\n";
+              print(
+                `<pre style="color:#00ff00; background:#111; padding:10px; border:1px dashed #00ff00;">${csv}</pre>`,
+              );
+              print(
+                "<a href='data:text/csv;charset=utf-8," +
+                  encodeURIComponent(csv) +
+                  "' download='" +
+                  col +
+                  ".csv'>Descargar CSV</a>",
+              );
+              break;
+
+            case "clear":
+              out.innerHTML = "";
+              break;
+            case "lsp":
+              const pathLsp = p[1];
+              const base = getDeep(RAM_DB, pathLsp);
+              if (!base)
+                return print("<span class='err'>Ruta inválida.</span>");
+              print(`Nodos en ${pathLsp || "RAIZ"}:`);
+              Object.keys(base)
+                .filter((k) => k !== "_historial")
+                .forEach((k) => print(` <span class="ok">-> ${k}</span>`));
+              break;
+
+            case "lya": // Conservado por compatibilidad, pero redirige a la lógica general
+              procesarPromptLYA(p.slice(1).join(" "));
+              break;
+
+            default:
+              // --- LÓGICA AUTOMÁTICA (BROWSE / AI) ---
+              if (cmd.includes(".") && !cmd.includes(" ")) {
+                print(
+                  `<span class='ok'>[NAVEGANDO] Redirigiendo a ${cmd}...</span>`,
+                );
+                setTimeout(() => {
+                  window.location.href = cmd.startsWith("http")
+                    ? cmd
+                    : `https://${cmd}`;
+                }, 800);
+              } else {
+                procesarPromptLYA(cmd);
+              }
+              break;
+          }
+        }
+      });
+      init();
+    </script>
+  </body>
+</html>
